@@ -2,7 +2,7 @@
 from pydantic import BaseModel, Field
 
 from app.schemas.ingestion import IngestionResult
-
+from app.schemas.rag import SourceReference
 
 class TokenCount(BaseModel):
     """Tokens used by one LLM call."""
@@ -50,4 +50,13 @@ class AssistantResult(IngestionResult):
     token_usage: TokenUsage | None = Field(
         default=None,
         description="Input/output tokens for this message (both LLM calls).",
+    )
+    knowledge_base_used: bool = Field(
+        default=False,
+        description="Whether the answer used retrieved knowledge-base context.",
+    )
+
+    sources: list[SourceReference] = Field(
+        default_factory=list,
+        description="Knowledge-base sources supporting the answer.",
     )

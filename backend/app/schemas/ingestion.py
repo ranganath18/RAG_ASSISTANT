@@ -31,6 +31,10 @@ class IngestionRequest(BaseModel):
         default=False,
         description="If true, nothing is saved to the database for this message.",
     )
+    use_knowledge_base: bool = Field(
+        default=False,
+        description="If true, use the knowledge base to ground the assistant response.",
+    )
 
     history: list[ChatTurn] = Field(
         default_factory=list,
