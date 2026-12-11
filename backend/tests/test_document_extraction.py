@@ -1,177 +1,304 @@
 
-import pymupdf
-from docx import Document
-
-from app.services.document_extraction_service import extract_pdf_text
-
 from io import BytesIO
+from pathlib import Path
+
+import pymupdf
+import pytest
 from docx import Document
 
-from app.services.document_extraction_service import extract_docx_text
-from app.services.document_extraction_service import extract_txt_text
-from app.services.document_extraction_service import extract_document_text
+from app.services.document_extraction_service import (
+    DOCX_CONTENT_TYPE,
+    validate_document_file,
+    extract_pdf_text,
+    extract_docx_text,
+    extract_txt_text,
+    extract_document_text,
+)
 from app.services.document_chunking_service import chunk_document
-def create_test_pdf() -> bytes:
-    """Create a small two-page PDF in memory."""
+
+
+# ---------------------------------------------------------
+# Test fixtures
+# ---------------------------------------------------------
+
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+PDF_FIXTURE = FIXTURES_DIR / "sample_policy.pdf"
+DOCX_FIXTURE = FIXTURES_DIR / "sample_policy.docx"
+TXT_FIXTURE = FIXTURES_DIR / "sample_policy.txt"
+
+
+def read_fixture(file_path: Path) -> bytes:
+    return file_path.read_bytes()
+
+
+# ---------------------------------------------------------
+# File validation tests
+# ---------------------------------------------------------
+
+def test_validate_valid_pdf():
+    validate_document_file(
+        read_fixture(PDF_FIXTURE),
+        "sample_policy.pdf",
+        "application/pdf",
+    )
+
+
+def test_validate_valid_docx():
+    validate_document_file(
+        read_fixture(DOCX_FIXTURE),
+        "sample_policy.docx",
+        DOCX_CONTENT_TYPE,
+    )
+
+
+def test_validate_valid_txt():
+    validate_document_file(
+        read_fixture(TXT_FIXTURE),
+        "sample_policy.txt",
+        "text/plain",
+    )
+
+
+def test_validate_empty_file():
+    with pytest.raises(ValueError, match="empty"):
+        validate_document_file(
+            b"",
+            "policy.txt",
+            "text/plain",
+        )
+
+
+def test_validate_unsupported_extension():
+    with pytest.raises(ValueError, match="Unsupported"):
+        validate_document_file(
+            b"some content",
+            "policy.csv",
+            "text/plain",
+        )
+
+
+def test_validate_mismatched_extension_and_content_type():
+    with pytest.raises(ValueError, match="do not match"):
+        validate_document_file(
+            b"some content",
+            "policy.pdf",
+            "text/plain",
+        )
+
+
+def test_validate_invalid_pdf_content():
+    with pytest.raises(ValueError, match="valid PDF"):
+        validate_document_file(
+            b"This is not a PDF file",
+            "policy.pdf",
+            "application/pdf",
+        )
+
+
+def test_validate_invalid_docx_content():
+    with pytest.raises(ValueError, match="Invalid DOCX"):
+        validate_document_file(
+            b"This is not a DOCX file",
+            "policy.docx",
+            DOCX_CONTENT_TYPE,
+        )
+
+
+def test_validate_invalid_txt_encoding():
+    with pytest.raises(ValueError, match="UTF-8"):
+        validate_document_file(
+            b"\xff\xfe\xfa",
+            "policy.txt",
+            "text/plain",
+        )
+
+
+def test_validate_file_size_limit(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.document_extraction_service.MAX_FILE_SIZE",
+        10,
+    )
+
+    with pytest.raises(ValueError, match="100 MB"):
+        validate_document_file(
+            b"A" * 11,
+            "policy.txt",
+            "text/plain",
+        )
+
+
+# ---------------------------------------------------------
+# PDF extraction tests
+# ---------------------------------------------------------
+
+def test_extract_pdf_text():
+    result = extract_pdf_text(read_fixture(PDF_FIXTURE))
+
+    assert len(result) == 2
+
+    assert result[0]["page_number"] == 1
+    assert "Company Refund Policy" in result[0]["text"]
+    assert "30 days" in result[0]["text"]
+
+    assert result[1]["page_number"] == 2
+    assert "Product Replacement Policy" in result[1]["text"]
+    assert "15 days" in result[1]["text"]
+
+
+def test_extract_empty_pdf():
+    with pytest.raises(ValueError, match="empty"):
+        extract_pdf_text(b"")
+
+
+def test_extract_pdf_without_extractable_text():
     pdf = pymupdf.open()
-
-    page1 = pdf.new_page()
-    page1.insert_text((72, 72), "Company refund policy")
-
-    page2 = pdf.new_page()
-    page2.insert_text((72, 72), "Product replacement policy")
+    pdf.new_page()
 
     pdf_bytes = pdf.tobytes()
     pdf.close()
 
-    return pdf_bytes
+    with pytest.raises(ValueError, match="No extractable text"):
+        extract_pdf_text(pdf_bytes)
 
 
-def test_extract_pdf_text():
-    pdf_bytes = create_test_pdf()
+def test_extract_pdf_exceeding_page_limit(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.document_extraction_service.MAX_PDF_PAGES",
+        1,
+    )
 
-    result = extract_pdf_text(pdf_bytes)
-
-    assert len(result) == 2
-    assert result[0]["page_number"] == 1
-    assert "Company refund policy" in result[0]["text"]
-    assert result[1]["page_number"] == 2
-    assert "Product replacement policy" in result[1]["text"]
+    with pytest.raises(ValueError, match="100-page limit"):
+        extract_pdf_text(read_fixture(PDF_FIXTURE))
 
 
-def test_extract_empty_pdf():
-    try:
-        extract_pdf_text(b"")
-        assert False, "Expected ValueError"
-    except ValueError as exc:
-        assert "empty" in str(exc).lower()
-
-from docx import Document
-
-
-def extract_docx_text(file_bytes: bytes) -> list[dict]:
-    """
-    Extract text from a DOCX document.
-
-    DOCX page numbers are not reliably available through python-docx,
-    so page_number is None.
-    """
-    if not file_bytes:
-        raise ValueError("DOCX file is empty.")
-
-    try:
-        document = Document(BytesIO(file_bytes))
-
-        text_parts = []
-
-        for paragraph in document.paragraphs:
-            text = paragraph.text.strip()
-            if text:
-                text_parts.append(text)
-
-        for table in document.tables:
-            for row in table.rows:
-                row_text = " | ".join(
-                    cell.text.strip() for cell in row.cells
-                    if cell.text.strip()
-                )
-                if row_text:
-                    text_parts.append(row_text)
-
-    except Exception as exc:
-        raise ValueError("Invalid or unreadable DOCX file.") from exc
-
-    if not text_parts:
-        raise ValueError("No extractable text found in the DOCX file.")
-
-    return [
-        {
-            "page_number": None,
-            "text": "\n".join(text_parts),
-        }
-    ]
-def create_test_docx() -> bytes:
-    document = Document()
-    document.add_paragraph("Company refund policy")
-
-    table = document.add_table(rows=1, cols=2)
-    table.cell(0, 0).text = "Product"
-    table.cell(0, 1).text = "Replacement"
-
-    buffer = BytesIO()
-    document.save(buffer)
-
-    return buffer.getvalue()
-
+# ---------------------------------------------------------
+# DOCX extraction tests
+# ---------------------------------------------------------
 
 def test_extract_docx_text():
-    docx_bytes = create_test_docx()
-
-    result = extract_docx_text(docx_bytes)
+    result = extract_docx_text(read_fixture(DOCX_FIXTURE))
 
     assert len(result) == 1
     assert result[0]["page_number"] is None
-    assert "Company refund policy" in result[0]["text"]
+
+    assert "Company Knowledge Base" in result[0]["text"]
+    assert "30 days" in result[0]["text"]
     assert "Product | Replacement" in result[0]["text"]
+    assert "15 days" in result[0]["text"]
 
 
 def test_extract_empty_docx():
-    try:
+    with pytest.raises(ValueError, match="empty"):
         extract_docx_text(b"")
-        assert False, "Expected ValueError"
-    except ValueError as exc:
-        assert "empty" in str(exc).lower()
+
+
+def test_extract_docx_without_text():
+    document = Document()
+    buffer = BytesIO()
+    document.save(buffer)
+
+    with pytest.raises(ValueError, match="No extractable text"):
+        extract_docx_text(buffer.getvalue())
+
+
+# ---------------------------------------------------------
+# TXT extraction tests
+# ---------------------------------------------------------
 
 def test_extract_txt_text():
-    file_bytes = "Company refund policy".encode("utf-8")
-
-    result = extract_txt_text(file_bytes)
+    result = extract_txt_text(read_fixture(TXT_FIXTURE))
 
     assert len(result) == 1
     assert result[0]["page_number"] is None
+    assert "Company Refund Policy" in result[0]["text"]
+    assert "30 days" in result[0]["text"]
+    assert "original receipt" in result[0]["text"]
+
+
+def test_extract_txt_with_utf8_bom():
+    result = extract_txt_text(
+        b"\xef\xbb\xbfCompany refund policy"
+    )
+
     assert result[0]["text"] == "Company refund policy"
 
 
 def test_extract_empty_txt():
-    try:
+    with pytest.raises(ValueError, match="empty"):
         extract_txt_text(b"")
-        assert False, "Expected ValueError"
-    except ValueError as exc:
-        assert "empty" in str(exc).lower()
+
+
+def test_extract_txt_with_only_whitespace():
+    with pytest.raises(ValueError, match="No extractable text"):
+        extract_txt_text(b"   \n\t  ")
 
 
 def test_extract_invalid_txt_encoding():
-    try:
+    with pytest.raises(ValueError, match="UTF-8"):
         extract_txt_text(b"\xff\xfe\xfa")
-        assert False, "Expected ValueError"
-    except ValueError as exc:
-        assert "UTF-8" in str(exc)
+
+
+# ---------------------------------------------------------
+# Common document extraction interface tests
+# ---------------------------------------------------------
+
+def test_extract_document_text_with_pdf():
+    result = extract_document_text(
+        read_fixture(PDF_FIXTURE),
+        "application/pdf",
+        "sample_policy.pdf",
+    )
+
+    assert len(result) == 2
+    assert result[0]["page_number"] == 1
+    assert result[1]["page_number"] == 2
+
+
+def test_extract_document_text_with_docx():
+    result = extract_document_text(
+        read_fixture(DOCX_FIXTURE),
+        DOCX_CONTENT_TYPE,
+        "sample_policy.docx",
+    )
+
+    assert "Company Knowledge Base" in result[0]["text"]
+
 
 def test_extract_document_text_with_txt():
     result = extract_document_text(
-        b"Customer refund policy",
+        read_fixture(TXT_FIXTURE),
         "text/plain",
+        "sample_policy.txt",
     )
 
-    assert result[0]["text"] == "Customer refund policy"
+    assert "Company Refund Policy" in result[0]["text"]
 
 
 def test_extract_document_text_unsupported_type():
-    try:
-        extract_document_text(b"test", "image/png")
-        assert False, "Expected ValueError"
-    except ValueError as exc:
-        assert "Unsupported document content type" in str(exc)
+    with pytest.raises(ValueError, match="Unsupported"):
+        extract_document_text(
+            b"test",
+            "image/png",
+            "image.png",
+        )
+
+
+# ---------------------------------------------------------
+# Extraction + chunking integration test
+# ---------------------------------------------------------
 
 def test_pdf_extraction_to_chunking():
-    pdf_bytes = create_test_pdf()
-
-    extracted_pages = extract_pdf_text(pdf_bytes)
+    extracted_pages = extract_document_text(
+        read_fixture(PDF_FIXTURE),
+        "application/pdf",
+        "sample_policy.pdf",
+    )
 
     chunks = chunk_document(
         pages=extracted_pages,
         document_id="integration_doc",
-        filename="company_policy.pdf",
+        filename="sample_policy.pdf",
         chunk_size=800,
         chunk_overlap=120,
     )
@@ -179,10 +306,12 @@ def test_pdf_extraction_to_chunking():
     assert len(chunks) == 2
 
     assert chunks[0]["document_id"] == "integration_doc"
-    assert chunks[0]["filename"] == "company_policy.pdf"
-
+    assert chunks[0]["filename"] == "sample_policy.pdf"
     assert chunks[0]["page_number"] == 1
-    assert chunks[1]["page_number"] == 2
+    assert "Company Refund Policy" in chunks[0]["text"]
 
-    assert "Company refund policy" in chunks[0]["text"]
-    assert "Product replacement policy" in chunks[1]["text"]
+    assert chunks[1]["page_number"] == 2
+    assert "Product Replacement Policy" in chunks[1]["text"]
+
+    assert chunks[0]["chunk_index"] == 0
+    assert chunks[1]["chunk_index"] == 1

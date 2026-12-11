@@ -1,4 +1,7 @@
 
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+
 def chunk_document(
     pages: list[dict],
     document_id: str,
@@ -6,11 +9,6 @@ def chunk_document(
     chunk_size: int = 800,
     chunk_overlap: int = 120,
 ) -> list[dict]:
-    """
-    Split extracted document text into overlapping chunks.
-
-    Each chunk preserves its source document and page number.
-    """
 
     if chunk_size <= 0:
         raise ValueError("Chunk size must be greater than zero.")
@@ -23,33 +21,46 @@ def chunk_document(
     if not document_id or not filename:
         raise ValueError("Document ID and filename are required.")
 
-    chunks = []
-    chunk_id = 0
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        add_start_index=True,
+    )
 
-    step = chunk_size - chunk_overlap
+    chunks = []
 
     for page in pages:
-        text = page["text"].strip()
+        text = page.get("text", "").strip()
 
         if not text:
             continue
 
         page_number = page.get("page_number")
 
-        for start in range(0, len(text), step):
-            chunk_text = text[start:start + chunk_size].strip()
+        page_chunks = splitter.create_documents(
+            texts=[text],
+            metadatas=[
+                {
+                    "document_id": document_id,
+                    "filename": filename,
+                    "page_number": page_number,
+                }
+            ],
+        )
 
-            if not chunk_text:
-                continue
+        for page_chunk in page_chunks:
+            chunk_index = len(chunks)
 
-            chunk_id += 1
-
-            chunks.append({
-                "chunk_id": f"{document_id}_{chunk_id}",
-                "document_id": document_id,
-                "filename": filename,
-                "page_number": page_number,
-                "text": chunk_text,
-            })
+            chunks.append(
+                {
+                    "chunk_id": f"{document_id}_{chunk_index + 1}",
+                    "document_id": document_id,
+                    "filename": filename,
+                    "chunk_index": chunk_index,
+                    "page_number": page_number,
+                    "start_index": page_chunk.metadata["start_index"],
+                    "text": page_chunk.page_content,
+                }
+            )
 
     return chunks
