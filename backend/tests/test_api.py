@@ -9,7 +9,7 @@ import app.main as main
 from app.main import app
 from app.schemas.ingestion import IngestionResult
 from app.services import database_service as db
-
+from app.schemas.rag import SourceReference
 FAKE_RESULT = IngestionResult(
     intent="order_tracking",
     risk_profile="medium",
@@ -351,3 +351,168 @@ def test_ai_failure_never_leaks_provider_details(client, monkeypatch):
         response = client.post(path, json={"message": "hi"})
         assert response.status_code == 502
         assert "secret provider detail" not in response.text
+
+# ---------------------------------------------------------------------------
+# Knowledge Base API
+# ---------------------------------------------------------------------------
+
+def _mock_document_ingestion(monkeypatch):
+    def fake_extract_document_text(file_bytes, content_type, filename):
+        return [{"page_number": 1, "text": "Annual leave policy information."}]
+
+    def fake_chunk_document(pages, document_id, filename):
+        return [{
+            "chunk_id": str(uuid4()),
+            "document_id": document_id,
+            "filename": filename,
+            "chunk_index": 0,
+            "page_number": 1,
+            "start_index": 0,
+            "text": pages[0]["text"],
+        }]
+
+    monkeypatch.setattr(main, "extract_document_text", fake_extract_document_text)
+    monkeypatch.setattr(main, "chunk_document", fake_chunk_document)
+    monkeypatch.setattr(main, "embed_documents", lambda texts: [[0.1, 0.2]])
+    monkeypatch.setattr(main, "insert_vectors", lambda chunks, embeddings: None)
+
+
+def test_knowledge_document_upload_and_duplicate_returns_existing_document(client, monkeypatch):
+    _mock_document_ingestion(monkeypatch)
+    upload = {
+        "file": ("policy.txt", b"Annual leave policy information.", "text/plain")
+    }
+
+    first = client.post("/api/knowledge/documents", files=upload)
+    assert first.status_code == 201
+    first_body = first.json()
+    assert first_body["filename"] == "policy.txt"
+    assert first_body["content_type"] == "text/plain"
+    assert first_body["status"] == "indexed"
+    assert first_body["page_count"] == 1
+    assert first_body["chunk_count"] == 1
+
+    duplicate = client.post(
+        "/api/knowledge/documents",
+        files={"file": ("policy.txt", b"Annual leave policy information.", "text/plain")},
+    )
+    assert duplicate.status_code == 200
+    assert duplicate.json()["document_id"] == first_body["document_id"]
+
+
+def test_knowledge_document_list_returns_items(client, monkeypatch):
+    _mock_document_ingestion(monkeypatch)
+    uploaded = client.post(
+        "/api/knowledge/documents",
+        files={"file": ("policy.txt", b"Annual leave policy information.", "text/plain")},
+    )
+    assert uploaded.status_code == 201
+
+    response = client.get("/api/knowledge/documents")
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 1
+    assert response.json()["items"][0]["document_id"] == uploaded.json()["document_id"]
+
+
+def test_knowledge_document_delete_removes_document_and_vectors(client, monkeypatch):
+    _mock_document_ingestion(monkeypatch)
+    monkeypatch.setattr(main, "delete_document_vectors", lambda document_id: 1)
+    uploaded = client.post(
+        "/api/knowledge/documents",
+        files={"file": ("policy.txt", b"Annual leave policy information.", "text/plain")},
+    )
+    document_id = uploaded.json()["document_id"]
+
+    deleted = client.delete(f"/api/knowledge/documents/{document_id}")
+    assert deleted.status_code == 204
+    assert client.get("/api/knowledge/documents").json() == {"items": []}
+
+
+def test_knowledge_document_delete_returns_404_for_unknown_id(client, monkeypatch):
+    monkeypatch.setattr(main, "delete_document_vectors", lambda document_id: 0)
+    response = client.delete(f"/api/knowledge/documents/{uuid4()}")
+    assert response.status_code == 404
+
+def test_analyze_uses_knowledge_base_and_returns_sources(client, monkeypatch):
+    source = SourceReference(
+        source_id="S1",
+        document_id="doc-123",
+        filename="policy.txt",
+        page_number=1,
+        chunk_id="chunk-123",
+        excerpt="Employees receive 20 annual leave days.",
+        score=0.95,
+    )
+
+    monkeypatch.setattr(main, "analyze_message", fake_classify)
+    monkeypatch.setattr(
+        main, "retrieve_relevant_chunks",
+        lambda message: {"retrieved": True},
+    )
+
+    def fake_rag_response(question, retrieval_result, usage=None):
+        assert retrieval_result == {"retrieved": True}
+        return {
+            "answer": "Employees receive 20 annual leave days. [S1]",
+            "sources": [source],
+        }
+
+    monkeypatch.setattr(main, "generate_rag_response", fake_rag_response)
+
+    response = client.post(
+        "/api/analyze",
+        json={
+            "message": "How many annual leave days?",
+            "use_knowledge_base": True,
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["knowledge_base_used"] is True
+    assert body["sources"][0]["source_id"] == "S1"
+
+
+def test_stream_uses_knowledge_base_and_returns_sources(client, monkeypatch):
+    source = SourceReference(
+        source_id="S1",
+        document_id="doc-123",
+        filename="policy.txt",
+        page_number=1,
+        chunk_id="chunk-123",
+        excerpt="Employees receive 20 annual leave days.",
+        score=0.95,
+    )
+
+    monkeypatch.setattr(main, "analyze_message", fake_classify)
+    monkeypatch.setattr(
+        main, "retrieve_relevant_chunks",
+        lambda message: {"retrieved": True},
+    )
+
+    def fake_rag_response(question, retrieval_result, usage=None):
+        assert retrieval_result == {"retrieved": True}
+        return {
+            "answer": "Employees receive 20 annual leave days. [S1]",
+            "sources": [source],
+        }
+
+    monkeypatch.setattr(main, "generate_rag_response", fake_rag_response)
+
+    response = client.post(
+        "/api/analyze/stream",
+        json={
+            "message": "How many annual leave days?",
+            "use_knowledge_base": True,
+        },
+    )
+
+    assert response.status_code == 200
+    events = read_events(response)
+
+    assert [event["type"] for event in events] == [
+        "analysis", "token", "done"
+    ]
+    assert events[0]["knowledge_base_used"] is True
+    assert events[-1]["knowledge_base_used"] is True
+    assert events[-1]["sources"][0]["source_id"] == "S1"

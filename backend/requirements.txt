@@ -16,3 +16,4 @@ langchain-text-splitters==1.2.0
 torch==2.15.0
 sentence-transformers==6.3.0
 pgvector==0.5.1
+python-multipart==0.0.34

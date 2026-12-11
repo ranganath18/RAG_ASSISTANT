@@ -1,9 +1,10 @@
-import json
+﻿import json
 import logging
+import hashlib
 from contextlib import asynccontextmanager
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
@@ -11,6 +12,7 @@ from pydantic import ValidationError
 from app.config import ALLOWED_ORIGINS, ARCHIVE_RETENTION_DAYS, GROQ_API_KEY, GROQ_MODEL
 from app.schemas.assistant import AssistantResult, TokenUsage
 from app.schemas.ingestion import IngestionRequest, RenameRequest
+from app.schemas.rag import DocumentUploadResult
 from app.services.database_service import (
     DatabaseUnavailable,
     add_chat_message,
@@ -27,10 +29,27 @@ from app.services.database_service import (
     purge_expired_archives,
     rename_conversation,
     restore_conversation,
+    create_knowledge_document,
+    delete_knowledge_document,
+    get_knowledge_document,
+    list_knowledge_documents,
+    save_knowledge_chunks,
+    update_knowledge_document_status,
 )
 from app.services.llm_service import analyze_message
 from app.services.response_service import generate_response, stream_response
+from app.services.retrieval_service import retrieve_relevant_chunks
+from app.services.rag_response_service import generate_rag_response
 from app.utils.token_counter import estimate_tokens
+from app.services.document_extraction_service import extract_document_text
+from app.services.document_chunking_service import chunk_document
+from app.services.embedding_service import embed_documents
+from app.services.vector_store_service import (
+    delete_document_vectors,
+    initialize_vector_store,
+    insert_vectors,
+)
+
 
 logger = logging.getLogger(__name__)
 
@@ -41,13 +60,19 @@ DB_ERROR = "The chat history service is temporarily unavailable. Please try agai
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Runs once when the server starts. If the database is unreachable we log it and
-    # keep running: /health then reports 503, and the tables are created on first use.
+    # Initialize the existing chat database.
     try:
         initialize_database()
         purge_expired_archives()
     except DatabaseUnavailable as exc:
         logger.error("Database not ready at startup: %s", exc.__cause__ or exc)
+
+    # Initialize the dedicated RAG vector database.
+    try:
+        initialize_vector_store()
+    except Exception as exc:
+        logger.error("Vector store not ready at startup: %s", exc)
+
     yield
 
 
@@ -160,6 +185,160 @@ def delete(session_id: str):
     return Response(status_code=204)
 
 
+# ---------- Knowledge Base API ----------
+
+
+@app.post(
+    "/api/knowledge/documents",
+    response_model=DocumentUploadResult,
+    status_code=201,
+)
+async def upload_knowledge_document(
+    response: Response,
+    file: UploadFile = File(...),
+):
+    filename = file.filename or ""
+    mime_type = file.content_type or ""
+    file_bytes = await file.read()
+
+    # Phase 2 validation and extraction.
+    try:
+        pages = extract_document_text(
+            file_bytes=file_bytes,
+            content_type=mime_type,
+            filename=filename,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    file_hash = hashlib.sha256(file_bytes).hexdigest()
+    document_type = filename.rsplit(".", 1)[-1].upper()
+    document_id = str(uuid4())
+    document_type = filename.rsplit(".", 1)[-1].upper()
+
+    document, created = create_knowledge_document(
+        document_id=document_id,
+        filename=filename,
+        content_type=mime_type,
+        file_hash=file_hash,
+        page_count=len(pages) or None,
+    )
+
+    # A duplicate hash returns the existing record without re-embedding it.
+    if not created:
+        response.status_code = 200
+        return DocumentUploadResult.model_validate({
+        key: document[key]
+        for key in DocumentUploadResult.model_fields
+         })
+
+    try:
+        update_knowledge_document_status(document_id, "processing")
+
+        chunks = chunk_document(
+            pages=pages,
+            document_id=document_id,
+            filename=filename,
+        )
+        embeddings = embed_documents([chunk["text"] for chunk in chunks])
+
+        save_knowledge_chunks(document_id, chunks)
+        insert_vectors(chunks, embeddings)
+
+        update_knowledge_document_status(
+            document_id,
+            "indexed",
+            chunk_count=len(chunks),
+        )
+
+        indexed_document = get_knowledge_document(document_id)
+        if indexed_document is None:
+            raise RuntimeError("Indexed document record was not found.")
+
+        return DocumentUploadResult.model_validate({
+            key: indexed_document[key]
+            for key in DocumentUploadResult.model_fields
+        })
+
+    except Exception as exc:
+        # Do not log document contents or exception text.
+        logger.error(
+            "Document ingestion failed for %s (%s).",
+            document_id,
+            type(exc).__name__,
+        )
+
+        # Best-effort cleanup of any partially persisted data.
+        try:
+            delete_document_vectors(document_id)
+        except Exception as cleanup_exc:
+            logger.error(
+                "Vector cleanup failed for %s (%s).",
+                document_id,
+                type(cleanup_exc).__name__,
+            )
+
+        try:
+            delete_knowledge_document(document_id)
+        except Exception as cleanup_exc:
+            logger.error(
+                "Document cleanup failed for %s (%s).",
+                document_id,
+                type(cleanup_exc).__name__,
+            )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Document processing failed. Please try again.",
+        ) from exc
+
+
+@app.get("/api/knowledge/documents")
+def get_knowledge_documents():
+    documents = list_knowledge_documents()
+    return {
+    "items": [
+        DocumentUploadResult.model_validate({
+            key: document[key]
+            for key in DocumentUploadResult.model_fields
+        }).model_dump()
+        for document in documents
+    ]
+}
+
+
+@app.delete(
+    "/api/knowledge/documents/{document_id}",
+    status_code=204,
+)
+def remove_knowledge_document(document_id: str):
+    document = get_knowledge_document(document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    try:
+        # Remove vectors first; keep metadata if the vector deletion fails.
+        delete_document_vectors(document_id)
+
+        if not delete_knowledge_document(document_id):
+            raise HTTPException(status_code=404, detail="Document not found.")
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error(
+            "Document deletion failed for %s (%s).",
+            document_id,
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Document could not be deleted. Please try again.",
+        ) from exc
+
+    return Response(status_code=204)
+
+
 # ---------- Chat (normal, incognito, streaming) ----------
 
 
@@ -199,23 +378,49 @@ def _save_exchange(request: IngestionRequest, session_id: str, message: str, ans
     add_chat_message(session_id, "user", message)
     add_chat_message(session_id, "assistant", answer)
 
-
 @app.post("/api/analyze", response_model=AssistantResult)
 def analyze(request: IngestionRequest):
     message, session_id = _read_request(request)
     classify_usage, reply_usage = {}, {}
+
     try:
-        result, history = _classify_and_load_history(request, message, session_id, classify_usage)
-        response_markdown = generate_response(
-            result, history=history, current_message=message, usage=reply_usage
+        result, history = _classify_and_load_history(
+            request, message, session_id, classify_usage
         )
+
+        if request.use_knowledge_base:
+            retrieval_result = retrieve_relevant_chunks(message)
+
+            rag_result = generate_rag_response(
+                question=message,
+                retrieval_result=retrieval_result,
+                usage=reply_usage,
+            )
+
+            response_markdown = rag_result["answer"]
+            sources = rag_result["sources"]
+        else:
+            response_markdown = generate_response(
+                result,
+                history=history,
+                current_message=message,
+                usage=reply_usage,
+            )
+            sources = []
+
         _save_exchange(request, session_id, message, response_markdown)
+
+        result_data = result.model_dump()
+        result_data["knowledge_base_used"] = request.use_knowledge_base
+        result_data["sources"] = sources
+
         return AssistantResult(
-            **result.model_dump(),
+            **result_data,
             session_id=session_id,
             response_markdown=response_markdown,
             token_usage=TokenUsage.combine(classify_usage, reply_usage),
         )
+
     except DatabaseUnavailable:
         raise  # handled above -> clean 503
     except ValidationError as exc:
@@ -225,7 +430,6 @@ def analyze(request: IngestionRequest):
         logger.error("Request failed for session %s: %s", session_id, exc)
         raise HTTPException(status_code=502, detail=USER_ERROR) from exc
 
-
 def _event(payload: dict) -> str:
     """One streaming event = one line of JSON (NDJSON)."""
     return json.dumps(payload, ensure_ascii=False) + "\n"
@@ -233,20 +437,16 @@ def _event(payload: dict) -> str:
 
 @app.post("/api/analyze/stream")
 def analyze_stream(request: IngestionRequest):
-    """Same as /api/analyze, but the answer arrives piece by piece (like ChatGPT).
+    """Stream normal chat or return a grounded RAG answer through NDJSON events."""
 
-    Events, one JSON object per line:
-      {"type": "analysis", ...intent fields..., "session_id": "..."}   first, once
-      {"type": "token", "text": "..."}                                    many times
-      {"type": "done", "session_id": "...", "token_usage": {...}}         last, once
-      {"type": "error", "detail": "..."}                                  instead of "done" if writing fails
-    """
     message, session_id = _read_request(request)
     classify_usage, reply_usage = {}, {}
 
-    # Classification runs before streaming starts, so its errors are normal HTTP errors.
+    # Classification runs before streaming starts.
     try:
-        result, history = _classify_and_load_history(request, message, session_id, classify_usage)
+        result, history = _classify_and_load_history(
+            request, message, session_id, classify_usage
+        )
     except DatabaseUnavailable:
         raise
     except Exception as exc:
@@ -254,23 +454,78 @@ def analyze_stream(request: IngestionRequest):
         raise HTTPException(status_code=502, detail=USER_ERROR) from exc
 
     def events():
-        yield _event({"type": "analysis", **result.model_dump(), "session_id": session_id})
-        parts = []
+        analysis_data = result.model_dump()
+        analysis_data["knowledge_base_used"] = request.use_knowledge_base
+
+        yield _event({
+            "type": "analysis",
+            **analysis_data,
+            "session_id": session_id,
+        })
+
         try:
-            for text in stream_response(result, history=history, current_message=message, usage=reply_usage):
-                parts.append(text)
-                yield _event({"type": "token", "text": text})
-            answer = "".join(parts).strip()
-            if not answer:
-                raise ValueError("The LLM returned an empty response.")
-            # Saved only after the full answer arrives; a stopped reply is not saved.
+            sources = []
+
+            if request.use_knowledge_base:
+                retrieval_result = retrieve_relevant_chunks(message)
+
+                rag_result = generate_rag_response(
+                    question=message,
+                    retrieval_result=retrieval_result,
+                    usage=reply_usage,
+                )
+
+                answer = rag_result["answer"].strip()
+                sources = [
+                    source.model_dump() for source in rag_result["sources"]
+                ]
+
+                if not answer:
+                    raise ValueError("The LLM returned an empty RAG response.")
+
+                yield _event({"type": "token", "text": answer})
+
+            else:
+                parts = []
+
+                for text in stream_response(
+                    result,
+                    history=history,
+                    current_message=message,
+                    usage=reply_usage,
+                ):
+                    parts.append(text)
+                    yield _event({"type": "token", "text": text})
+
+                answer = "".join(parts).strip()
+
+                if not answer:
+                    raise ValueError("The LLM returned an empty response.")
+
+            # Save only after the complete answer has been generated.
             _save_exchange(request, session_id, message, answer)
-            token_usage = TokenUsage.combine(classify_usage, reply_usage)
-            yield _event({"type": "done", "session_id": session_id, "token_usage": token_usage.model_dump()})
+
+            token_usage = TokenUsage.combine(
+                classify_usage, reply_usage
+            )
+
+            yield _event({
+                "type": "done",
+                "session_id": session_id,
+                "token_usage": token_usage.model_dump(),
+                "knowledge_base_used": request.use_knowledge_base,
+                "sources": sources,
+            })
+
         except DatabaseUnavailable:
             yield _event({"type": "error", "detail": DB_ERROR})
+
         except Exception as exc:
-            logger.error("Streaming failed for session %s: %s", session_id, exc)
+            logger.error(
+                "Streaming failed for session %s: %s",
+                session_id,
+                exc,
+            )
             yield _event({"type": "error", "detail": USER_ERROR})
 
     return StreamingResponse(
