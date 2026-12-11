@@ -147,6 +147,7 @@ def insert_vectors(
 def search_vectors(
     query_embedding: list[float],
     limit: int = 5,
+    document_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Find the most similar document chunks using cosine distance."""
     _validate_embedding(query_embedding)
@@ -156,27 +157,54 @@ def search_vectors(
             "Search limit must be greater than zero."
         )
 
+    if document_ids is not None and not document_ids:
+        return []
+
     with _get_connection() as conn:
-        rows = conn.execute(
-            f"""
-            SELECT
-                chunk_id,
-                document_id,
-                chunk_index,
-                page_number,
-                content,
-                model_name,
-                1 - (embedding <=> %s) AS similarity
-            FROM {TABLE_NAME}
-            ORDER BY embedding <=> %s
-            LIMIT %s
-            """,
-            (
-                Vector(query_embedding),
-                Vector(query_embedding),
-                limit,
-            ),
-        ).fetchall()
+        if document_ids is None:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    chunk_id,
+                    document_id,
+                    chunk_index,
+                    page_number,
+                    content,
+                    model_name,
+                    1 - (embedding <=> %s) AS similarity
+                FROM {TABLE_NAME}
+                ORDER BY embedding <=> %s
+                LIMIT %s
+                """,
+                (
+                    Vector(query_embedding),
+                    Vector(query_embedding),
+                    limit,
+                ),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                f"""
+                SELECT
+                    chunk_id,
+                    document_id,
+                    chunk_index,
+                    page_number,
+                    content,
+                    model_name,
+                    1 - (embedding <=> %s) AS similarity
+                FROM {TABLE_NAME}
+                WHERE document_id = ANY(%s)
+                ORDER BY embedding <=> %s
+                LIMIT %s
+                """,
+                (
+                    Vector(query_embedding),
+                    document_ids,
+                    Vector(query_embedding),
+                    limit,
+                ),
+            ).fetchall()
 
     return [
         {

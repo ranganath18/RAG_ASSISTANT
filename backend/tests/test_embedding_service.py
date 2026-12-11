@@ -36,7 +36,26 @@ def test_embed_documents_rejects_empty_text():
 def test_embed_query_rejects_empty_text():
     with pytest.raises(ValueError, match="must not be empty"):
         embedding_service.embed_query("")
+def test_embed_query_applies_bge_instruction(monkeypatch):
+    captured_texts = []
 
+    class MockQueryModel:
+        def encode(self, texts, **kwargs):
+            captured_texts.extend(texts)
+            return np.ones((len(texts), 384), dtype=float)
+
+    monkeypatch.setattr(
+        embedding_service,
+        "get_embedding_model",
+        lambda: MockQueryModel(),
+    )
+
+    embedding_service.embed_query("What is the leave policy?")
+
+    assert captured_texts == [
+        embedding_service.QUERY_INSTRUCTION
+        + "What is the leave policy?"
+    ]
 
 def test_embed_documents_rejects_dimension_mismatch(monkeypatch):
     class WrongDimensionModel:

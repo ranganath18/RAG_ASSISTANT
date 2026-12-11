@@ -5,7 +5,9 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 
 from app.config import EMBEDDING_DIMENSION, EMBEDDING_MODEL_NAME
-
+QUERY_INSTRUCTION = (
+    "Represent this sentence for searching relevant passages: "
+)
 
 @lru_cache(maxsize=1)
 def _load_model(model_name: str) -> SentenceTransformer:
@@ -63,8 +65,10 @@ def embed_documents(texts: list[str]) -> list[list[float]]:
 
 
 def embed_query(text: str) -> list[float]:
-    """Generate an embedding for a search query."""
+    """Generate an embedding for a search query using the BGE query instruction."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Query text must not be empty.")
 
-    return embed_documents([text])[0]
+    instructed_query = QUERY_INSTRUCTION + text.strip()
+
+    return embed_documents([instructed_query])[0]
