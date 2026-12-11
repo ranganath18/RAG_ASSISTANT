@@ -34,3 +34,16 @@ ALLOWED_ORIGINS = [
     ).split(",")
     if origin.strip()
 ]
+# Dedicated PostgreSQL connection for RAG vector storage.
+# Separate from DATABASE_URL to preserve existing chat database behavior.
+VECTOR_DATABASE_URL = os.getenv("VECTOR_DATABASE_URL", "").strip()
+
+# Hugging Face embedding model configuration.
+EMBEDDING_MODEL_NAME = (
+    os.getenv("EMBEDDING_MODEL_NAME", "").strip()
+    or "BAAI/bge-small-en-v1.5"
+)
+
+EMBEDDING_DIMENSION = int(
+    os.getenv("EMBEDDING_DIMENSION", "").strip() or 384
+)
