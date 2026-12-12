@@ -47,9 +47,53 @@ async function request(path, options = {}) {
   return data;
 }
 
+
+async function uploadDocument(file) {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  let response;
+
+  try {
+    response = await fetch(`${BASE_URL}/api/knowledge/documents`, {
+      method: "POST",
+      body: formData,
+    });
+  } catch {
+    logForDevelopers("Network error uploading a knowledge-base document.");
+    throw new Error(UNREACHABLE);
+  }
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // Handle non-JSON responses below.
+  }
+
+  if (!response.ok) {
+    throw new Error(errorMessage(data, response.status));
+  }
+
+  return data;
+}
+
 export const api = {
   /** GET /health → { status, message, database } */
   health: () => request("/health"),
+
+  /** Knowledge Base document management */
+  listKnowledgeDocuments: () =>
+    request("/api/knowledge/documents").then((data) => data.items),
+
+  uploadKnowledgeDocument: (file) =>
+    uploadDocument(file),
+
+  deleteKnowledgeDocument: (documentId) =>
+    request(`/api/knowledge/documents/${encodeURIComponent(documentId)}`, {
+      method: "DELETE",
+    }),
+
 
   /** GET /api/conversations → [{ session_id, title, updated_at, preview }] */
   listConversations: () => request("/api/conversations").then((data) => data.items),
@@ -94,18 +138,20 @@ export const api = {
  *   sessionId   continue a saved chat (normal mode)
  *   incognito   true = nothing is saved on the server
  *   history     incognito only: recent [{ role, content }] messages
+ *   useKnowledgeBase  true to retrieve from the indexed Knowledge Base
  *   onAnalysis  called once with the intent analysis
  *   onToken     called with each new piece of text
  *   signal      AbortController signal, used by the Stop button
- * Resolves with { session_id, token_usage } when the answer is complete.
+ * Resolves with the complete done event, including sources and knowledge_base_used.
  */
 async function analyzeStream(message, options = {}) {
-  const { sessionId, incognito, history, onAnalysis, onToken, signal } = options;
-  const body = incognito
-    ? { message, incognito: true, history: history ?? [] }
-    : sessionId
-      ? { message, session_id: sessionId }
-      : { message };
+  const { sessionId, incognito, history, useKnowledgeBase = false, onAnalysis, onToken, signal } = options;
+  const body = {
+    message,
+    use_knowledge_base: Boolean(useKnowledgeBase),
+    ...(incognito ? { incognito: true, history: history ?? [] } : {}),
+    ...(!incognito && sessionId ? { session_id: sessionId } : {}),
+  };
 
   let response;
   try {

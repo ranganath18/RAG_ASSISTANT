@@ -1,19 +1,25 @@
-import { useEffect } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 
-import Landing from "./pages/Landing.jsx";
+import { useEffect } from "react";
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
+
 import Chat from "./pages/Chat.jsx";
 import Documentation from "./pages/Documentation.jsx";
+import KnowledgeBase from "./pages/KnowledgeBase.jsx";
 import { scrollToSection } from "./lib/scroll.js";
-
-/** New page → start at the top. A link like /#features → glide to that section. */
+import UploadedDocuments from "./pages/UploadedDocuments.jsx";
 function ScrollManager() {
   const { pathname, hash } = useLocation();
 
   useEffect(() => {
     if (hash) {
-      // Wait a frame so the page has rendered the section.
-      requestAnimationFrame(() => scrollToSection(hash.slice(1)));
+      requestAnimationFrame(() => {
+        scrollToSection(hash.slice(1));
+      });
     } else {
       window.scrollTo(0, 0);
     }
@@ -26,13 +32,24 @@ export default function App() {
   return (
     <>
       <ScrollManager />
+
       <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path="/documentation" element={<Documentation />} />
-        {/* One route for both a new chat (/chat) and a saved one (/chat/<session id>),
-            so the page keeps its state when a new chat gets its id. */}
+        <Route path="/" element={<Navigate to="/chat" replace />} />
+
         <Route path="/chat/:sessionId?" element={<Chat />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+
+        <Route path="/documentation" element={<Documentation />} />
+
+        {/* Phase 7 pages */}
+        <Route path="/knowledge-base" element={<KnowledgeBase />} />
+
+        {/* Existing destinations not implemented yet */}
+        <Route path="/chat-history" element={<Navigate to="/chat" replace />} />
+        <Route path="/documents" element={<UploadedDocuments />} />
+        <Route path="/settings" element={<Navigate to="/chat" replace />} />
+        <Route path="/help" element={<Navigate to="/documentation" replace />} />
+
+        <Route path="*" element={<Navigate to="/chat" replace />} />
       </Routes>
     </>
   );

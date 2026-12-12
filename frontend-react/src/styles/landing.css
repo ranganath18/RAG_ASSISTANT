@@ -66,9 +66,14 @@
   line-height: 1;
   letter-spacing: -0.055em;
 }
-
 [data-theme="dark"] .landing .hero h1.hero-brand {
-  background-image: linear-gradient(115deg, #a5b4fc 0%, #9b85ff 45%, #c4b1ff 80%, #e9e3ff 100%);
+  background-image: linear-gradient(
+    115deg,
+    #60A5FA 0%,
+    #3B82F6 45%,
+    #93C5FD 80%,
+    #DBEAFE 100%
+  );
 }
 
 .hero-brand-ai {
@@ -92,7 +97,7 @@
 }
 
 .grad-text {
-  background: linear-gradient(90deg, #b9a2ff, #7c5cff 55%, #a58bff);
+  background: linear-gradient(90deg, #60A5FA, #3B82F6 55%, #93C5FD);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;

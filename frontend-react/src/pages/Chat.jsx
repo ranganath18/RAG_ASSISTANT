@@ -22,7 +22,7 @@ const HISTORY_LIMIT = 12; // Same as the backend's memory window.
 function downloadMarkdown(title, messages) {
   const lines = [`# ${title}`, ""];
   for (const message of messages) {
-    const who = message.role === "user" ? "You" : "IntentDesk AI";
+    const who = message.role === "user" ? "You" : "ContextIQ AI";
     const when = message.createdAt ? ` · ${new Date(message.createdAt).toLocaleString()}` : "";
     lines.push(`### ${who}${when}`, "", message.content, "");
   }
@@ -45,6 +45,7 @@ export default function Chat() {
   const [conversations, setConversations] = useState([]);
   const [messages, setMessages] = useState([]);
   const [pending, setPending] = useState(false); // a reply is in progress
+  const [useKnowledgeBase, setUseKnowledgeBase] = useState(false); // Phase 7: off by default
   const [waitingForAnalysis, setWaitingForAnalysis] = useState(false); // before the first streamed text
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [error, setError] = useState("");
@@ -211,6 +212,7 @@ export default function Chat() {
         sessionId: isIncognito ? undefined : requestSession,
         incognito: isIncognito,
         history,
+        useKnowledgeBase,
         signal: controller.signal,
         onAnalysis: ({ type, session_id, ...analysis }) => {
           if (!isCurrent()) return;
@@ -231,7 +233,14 @@ export default function Chat() {
 
       flush();
       const timing = { totalMs: performance.now() - startedAt, firstTokenMs };
-      updateAssistant((item) => ({ ...item, streaming: false, tokenUsage: done.token_usage ?? null, timing }));
+      updateAssistant((item) => ({
+        ...item,
+        streaming: false,
+        tokenUsage: done.token_usage ?? null,
+        timing,
+        knowledgeBaseUsed: Boolean(done.knowledge_base_used),
+        sources: Array.isArray(done.sources) ? done.sources : [],
+      }));
 
       if (!isIncognito) {
         if (isCurrent() && done.session_id !== requestSession) {
@@ -385,7 +394,7 @@ export default function Chat() {
   useEffect(() => {
     document.title = `${title} · IntentDesk AI`;
     return () => {
-      document.title = "IntentDesk AI";
+      document.title = "ContextIQ AI";
     };
   }, [title]);
 
@@ -406,6 +415,8 @@ export default function Chat() {
     onStop: stopReply,
     busy: pending,
     footerNote: incognito ? "Not saved: incognito" : "Remembers this chat",
+    useKnowledgeBase,
+    onToggleKnowledgeBase: () => setUseKnowledgeBase((enabled) => !enabled),
   };
 
   return (

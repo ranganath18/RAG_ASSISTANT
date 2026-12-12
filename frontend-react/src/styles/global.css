@@ -1,54 +1,57 @@
 /* ---------- Design tokens ---------- */
+
+/* ---------- ContextIQ AI Design Tokens ---------- */
+
+/* ---------- ContextIQ AI Design Tokens ---------- */
 :root {
-  /* One palette for the whole app (home page + chat): lavender accent, black buttons */
-  --bg: #f6f5fa;
-  --surface: #ffffff;
-  --surface-2: #f6f5fa;
-  --surface-3: #efedf6;
-  --border: #e7e5ef;
-  --border-strong: #d9d6e5;
-  --text: #0f0f14;
-  --text-2: #4a4a5a;
-  --muted: #7d7c8d;
+  --bg: #09090B;
+  --surface: #141418;
+  --surface-2: #1B1B21;
+  --surface-3: #222229;
 
-  --primary: #7c5cff;
-  --primary-hover: #6a48f5;
-  --primary-soft: #f4f0ff;
-  --primary-soft-2: #e6ddff;
-  --primary-text: #6a48f5;
-  --violet-soft: #f1ecff;
-  --violet-text: #6a48f5;
-  --primary-glow: rgba(124, 92, 255, 0.35);
+  --border: #292930;
+  --border-strong: #383840;
 
-  --ink: #0f0f14;
-  --ink-text: #ffffff;
-  --panel: #ffffff;
-  --hover: rgba(17, 17, 34, 0.05);
-  --hero-tint: #f7f5fd;
-  --orb: radial-gradient(circle at 34% 28%, #ffffff 0%, #eee6ff 16%, #c4b1ff 42%, #9373ff 70%, #7653f0 100%);
-  --backdrop:
-    radial-gradient(900px 600px at 8% 0%, #efe7fb 0%, transparent 60%),
-    radial-gradient(800px 600px at 100% 100%, #d6d0f3 0%, transparent 60%),
-    radial-gradient(600px 400px at 70% 20%, #ece4f8 0%, transparent 70%),
-    linear-gradient(160deg, #e9e3f5 0%, #dcd6ef 55%, #e6e0f2 100%);
+  --text: #F5F5F7;
+  --text-2: #A1A1AA;
+  --muted: #71717A;
 
-  --success: #16a34a;
-  --success-soft: #dcfce7;
-  --success-text: #15803d;
-  --warning: #d97706;
-  --warning-soft: #fef3c7;
-  --warning-text: #b45309;
-  --danger: #dc2626;
-  --danger-soft: #fee2e2;
-  --danger-text: #b91c1c;
+  --primary: #3B82F6;
+  --primary-hover: #2563EB;
+  --primary-soft: #172554;
+  --primary-soft-2: #1E3A8A;
+  --primary-text: #60A5FA;
+  --violet-soft: #1B1B21;
+  --violet-text: #A1A1AA;
+  --primary-glow: rgba(59, 130, 246, 0.18);
 
-  --code-bg: #1e2235;
-  --code-head: #262b42;
-  --code-text: #e6e8f2;
+  --ink: #3B82F6;
+  --ink-text: #FFFFFF;
+  --panel: #141418;
+  --hover: rgba(255, 255, 255, 0.05);
+  --hero-tint: #0D0D10;
+  --orb: linear-gradient(135deg, #3B82F6, #2563EB);
+  --backdrop: #09090B;
 
-  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --shadow-md: 0 6px 20px rgba(16, 24, 40, 0.06);
-  --shadow-lg: 0 24px 60px rgba(40, 44, 110, 0.12);
+  --success: #22C55E;
+  --success-soft: #14291D;
+  --success-text: #4ADE80;
+
+  --warning: #F59E0B;
+  --warning-soft: #30230F;
+  --warning-text: #FBBF24;
+
+  --danger: #EF4444;
+  --danger-soft: #301717;
+  --danger-text: #F87171;
+
+  --code-bg: #0D0D10;
+  --code-head: #141418;
+  --code-text: #E4E4E7;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.4);
 
   --radius-sm: 8px;
   --radius: 12px;
@@ -57,52 +60,53 @@
   --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
 
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 [data-theme="dark"] {
-  --bg: #0d0c16;
-  --surface: #14141d;
-  --surface-2: #191925;
-  --surface-3: #20202e;
-  --border: #272636;
-  --border-strong: #343247;
-  --text: #f2f1f8;
-  --text-2: #b9b8ca;
-  --muted: #8a89a0;
+  /* ContextIQ AI dark theme — blue accent */
+  --bg: #09090B;
+  --surface: #141418;
+  --surface-2: #1B1B21;
+  --surface-3: #222229;
 
-  --primary: #9b85ff;
-  --primary-hover: #ad9bff;
-  --primary-soft: #211c38;
-  --primary-soft-2: #2e2752;
-  --primary-text: #bba9ff;
-  --violet-soft: #2a2148;
-  --violet-text: #c0a8ff;
-  --primary-glow: rgba(155, 133, 255, 0.3);
+  --border: #292930;
+  --border-strong: #383840;
 
-  --ink: #f2f1f8;
-  --ink-text: #111118;
-  --panel: #14141d;
+  --text: #F5F5F7;
+  --text-2: #A1A1AA;
+  --muted: #71717A;
+
+  --primary: #3B82F6;
+  --primary-hover: #2563EB;
+  --primary-soft: #172554;
+  --primary-soft-2: #1E3A8A;
+  --primary-text: #60A5FA;
+
+  --violet-soft: #1B1B21;
+  --violet-text: #A1A1AA;
+  --primary-glow: rgba(59, 130, 246, 0.18);
+
+  --ink: #3B82F6;
+  --ink-text: #FFFFFF;
+  --panel: #141418;
   --hover: rgba(255, 255, 255, 0.05);
-  --hero-tint: #1a1828;
-  --backdrop:
-    radial-gradient(900px 600px at 8% 0%, #2a2150 0%, transparent 60%),
-    radial-gradient(800px 600px at 100% 100%, #1f1a3d 0%, transparent 60%),
-    linear-gradient(160deg, #0d0c16 0%, #121022 60%, #0e0d18 100%);
+  --hero-tint: #0D0D10;
+  --backdrop: #09090B;
 
-  --success-soft: #11301f;
-  --success-text: #4ade80;
-  --warning-soft: #33260c;
-  --warning-text: #fbbf24;
-  --danger-soft: #3a1717;
-  --danger-text: #f87171;
+  --success-soft: #14291D;
+  --success-text: #4ADE80;
+  --warning-soft: #30230F;
+  --warning-text: #FBBF24;
+  --danger-soft: #301717;
+  --danger-text: #F87171;
 
-  --code-bg: #0b0d16;
-  --code-head: #141827;
+  --code-bg: #0D0D10;
+  --code-head: #141418;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.4);
 
   color-scheme: dark;
 }
