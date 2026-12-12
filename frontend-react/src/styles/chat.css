@@ -1375,14 +1375,22 @@
   height: 40px;
   border: none;
   border-radius: 50%;
-  background: radial-gradient(circle at 34% 28%, #e3d9ff 0%, #a58bff 45%, #7c5cff 100%);
+  background: radial-gradient(
+    circle at 34% 28%,
+    #93C5FD 0%,
+    #3B82F6 45%,
+    #2563EB 100%
+  );
   color: #fff;
-  box-shadow: 0 0 0 4px var(--primary-soft), 0 6px 16px rgba(124, 92, 255, 0.35);
+  box-shadow:
+    0 0 0 4px var(--primary-soft),
+    0 6px 16px rgba(59, 130, 246, 0.25);
   transition: transform 0.12s, opacity 0.15s;
 }
 
 .send-orb:hover:not(:disabled) {
   transform: scale(1.05);
+  background: #2563EB;
 }
 
 .send-orb:disabled {

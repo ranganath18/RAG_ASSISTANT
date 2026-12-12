@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, History, Keyboard, Mic, MicOff, Sparkles, Square } from "lucide-react";
+import { ArrowUp, Database, History, Keyboard, Mic, MicOff, Sparkles, Square } from "lucide-react";
 
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition.js";
 
@@ -19,6 +19,8 @@ export default function Composer({
   variant = "dock",
   placeholder = "Ask me anything…",
   footerNote = "Remembers this chat",
+  useKnowledgeBase = false,
+  onToggleKnowledgeBase,
 }) {
   const [text, setText] = useState("");
   const textareaRef = useRef(null);
@@ -93,7 +95,20 @@ export default function Composer({
           aria-label="Message"
         />
         <div className="composer-bar">
-          {voice.listening ? (
+          <div className="composer-tools">
+            <button
+              type="button"
+              className={`kb-toggle ${useKnowledgeBase ? "is-active" : ""}`}
+              onClick={onToggleKnowledgeBase}
+              aria-pressed={useKnowledgeBase}
+              disabled={busy || !onToggleKnowledgeBase}
+              title="Use indexed documents to ground the answer"
+            >
+              <Database size={14} />
+              <span>Knowledge Base</span>
+              <span className="kb-toggle-state">{useKnowledgeBase ? "On" : "Off"}</span>
+            </button>
+            {voice.listening ? (
             <span className="listening-pill" role="status">
               <span className="voice-bars" aria-hidden="true">
                 <i />
@@ -112,6 +127,7 @@ export default function Composer({
               <Sparkles size={14} /> Intent detection
             </span>
           )}
+          </div>
 
           <div className="composer-right">
             {text.length > MAX_LENGTH - 500 && (

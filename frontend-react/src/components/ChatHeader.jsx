@@ -1,7 +1,21 @@
-import { useEffect, useState } from "react";
-import { BarChart3, Check, Download, Ghost, Link2, Menu, PanelLeftOpen } from "lucide-react";
 
-const STATUS_TITLE = { checking: "Connecting…", online: "Online", offline: "Offline: trying to reconnect" };
+import { useEffect, useState } from "react";
+import {
+  BarChart3,
+  Check,
+  Download,
+  Ghost,
+  Link2,
+  Menu,
+  PanelLeftOpen,
+  Sparkles,
+} from "lucide-react";
+
+const STATUS_TITLE = {
+  checking: "Connecting…",
+  online: "Online",
+  offline: "Offline: trying to reconnect",
+};
 
 export default function ChatHeader({
   model,
@@ -24,6 +38,7 @@ export default function ChatHeader({
 
   useEffect(() => {
     if (!copied) return undefined;
+
     const timer = setTimeout(() => setCopied(false), 1600);
     return () => clearTimeout(timer);
   }, [copied]);
@@ -33,49 +48,80 @@ export default function ChatHeader({
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
     } catch {
-      // Clipboard blocked by the browser; nothing else to do.
+      // Clipboard may be blocked by the browser.
     }
   };
 
   return (
-    <header className="chat-topbar">
-      {!noSidebar && (
-        <button type="button" className="icon-btn mobile-only" onClick={onOpenMenu} aria-label="Open menu">
-          <Menu size={20} />
-        </button>
-      )}
-      {sidebarHidden && !noSidebar && (
-        <button type="button" className="icon-btn desktop-only" onClick={onShowSidebar} aria-label="Show sidebar" title="Show sidebar">
-          <PanelLeftOpen size={18} />
-        </button>
-      )}
+    <header className="ciq-chat-header">
+      <div className="ciq-header-left">
+        {!noSidebar && (
+          <button
+            type="button"
+            className="ciq-header-icon mobile-only"
+            onClick={onOpenMenu}
+            aria-label="Open menu"
+          >
+            <Menu size={19} />
+          </button>
+        )}
 
-      <div className="model-chip" title={STATUS_TITLE[status]}>
-        <span className="orb orb-xs" aria-hidden="true" />
-        <span className="model-name">{model ?? "IntentDesk AI"}</span>
-        <span className={`status-dot status-${status}`} />
+        {sidebarHidden && !noSidebar && (
+          <button
+            type="button"
+            className="ciq-header-icon desktop-only"
+            onClick={onShowSidebar}
+            aria-label="Show sidebar"
+            title="Show sidebar"
+          >
+            <PanelLeftOpen size={19} />
+          </button>
+        )}
+
+        <div className="ciq-model-chip" title={STATUS_TITLE[status]}>
+          <span className="ciq-model-icon">
+            <Sparkles size={15} />
+          </span>
+
+          <span className="ciq-model-name">
+            {model ?? "ContextIQ AI"}
+          </span>
+
+          <span className={`status-dot status-${status}`} />
+        </div>
+
+        {incognito && (
+          <span className="ciq-private-indicator">
+            <Ghost size={14} />
+            Private session
+          </span>
+        )}
       </div>
-      {incognito && (
-        <span className="incognito-pill">
-          <Ghost size={14} /> Incognito
-        </span>
-      )}
 
-      <div className="topbar-actions">
+      <div className="ciq-header-actions">
         <button
           type="button"
-          className={`incognito-btn ${incognito ? "is-on" : ""}`}
+          className={`ciq-header-action ${incognito ? "is-active" : ""}`}
           onClick={onToggleIncognito}
           disabled={incognitoDisabled}
           aria-pressed={incognito}
-          title={incognito ? "Turn off incognito (this chat will be deleted)" : "Incognito: chat without saving history"}
+          title={
+            incognito
+              ? "Turn off incognito (this chat will be deleted)"
+              : "Incognito: chat without saving history"
+          }
         >
           <Ghost size={16} />
-          <span className="hide-sm">{incognito ? "Exit incognito" : "Incognito"}</span>
+          <span className="hide-sm">
+            {incognito ? "Exit incognito" : "Incognito"}
+          </span>
         </button>
+
         <button
           type="button"
-          className={`icon-btn icon-btn-outline ${insightsOpen ? "is-active" : ""} ${hasNewInsights ? "has-dot" : ""}`}
+          className={`ciq-header-icon ${insightsOpen ? "is-active" : ""} ${
+            hasNewInsights ? "has-dot" : ""
+          }`}
           onClick={onToggleInsights}
           aria-label="Message insights"
           aria-pressed={insightsOpen}
@@ -83,9 +129,10 @@ export default function ChatHeader({
         >
           <BarChart3 size={17} />
         </button>
+
         <button
           type="button"
-          className="icon-btn icon-btn-outline"
+          className="ciq-header-icon"
           onClick={copyLink}
           disabled={!shareUrl}
           aria-label="Copy link to this chat"
@@ -93,7 +140,14 @@ export default function ChatHeader({
         >
           {copied ? <Check size={17} /> : <Link2 size={17} />}
         </button>
-        <button type="button" className="btn-line" onClick={onExport} disabled={!canExport} title="Download as Markdown">
+
+        <button
+          type="button"
+          className="ciq-header-action ciq-export-action"
+          onClick={onExport}
+          disabled={!canExport}
+          title="Download as Markdown"
+        >
           <Download size={16} />
           <span className="hide-sm">Export chat</span>
         </button>
